@@ -95,11 +95,14 @@ function drawAdvice() {
     const base = rows.find(r => r.gameId === p.gameId && r.player.id === p.playerId && r.market === p.market);
     return base ? [{ ...p, row: makeRow(base.player, events.find(e => e.id === p.gameId), p.market, { line: p.line, odds: p.odds, alts: base.alts }, base.today) }] : [];
   });
+  const end = Math.min(today?.lock, today?.first), clock = d => when(d, { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  $('aiWhen').textContent = !today?.updated ? '' : Date.now() < end ? `Aggiornati ${clock(today.updated)}. Possono cambiare fino a ${clock(end)}, poi restano fissi.` : `Definitivi: non cambiano più da ${clock(today.updated)}.`;
   $('aiList').innerHTML = advice.map(adviceCard).join('') || `<div class="empty">${cloudAdvice ? 'Nessun consiglio per le prossime partite. Arrivano quando escono le quote, se qualche Over supera i controlli.' : 'Non riesco a leggere i consigli salvati nel cloud. Ricarica la pagina.'}</div>`;
   const sizes = [2, 3, 5].filter(n => n <= advice.length), mult = (n, f) => advice.slice(0, n).reduce((t, x) => t * f(x), 1);
   $('aiMulti').innerHTML = sizes.length ? `<details class="how"><summary>Se li metti in multipla</summary><div class="aiCard">${grid(['Multipla', 'Vincono tutti', 'Quota minima'], sizes.map(n => [`I primi ${n}`, pct(mult(n, x => x.pr)), num(mult(n, fair), 2)]))}<p class="sub" style="margin-top:8px">Più eventi metti insieme, più cala la probabilità. Due giocate della stessa partita si influenzano: lì il calcolo è approssimato.</p></div></details>` : '';
   drawPast();
 }
+let pastDay = ''; // serata scelta nel riquadro; vuoto = l'ultima
 function drawPast() {
   const done = p => p.result === 'win' || p.result === 'loss', fresh = Date.now() - 2 * 864e5;
   // Una partita finita da poco può essere già nel browser e non ancora nel cloud: il risultato si calcola qui.
@@ -109,8 +112,14 @@ function drawPast() {
     const [c, v, t] = p.result === 'win' ? ['over', p.value, 'VINTA'] : p.result ? ['under', p.value, 'PERSA'] : ['muted', '…', 'IN ATTESA'];
     return `<div class="hrow"><div class="txt"><div class="t1">${esc(p.name)}</div><div class="t2">Over ${num(p.line)} ${NAMES[p.market].toLowerCase()}, quota ${num(p.odds, 2)}</div></div><div class="badge" style="color:var(--${c})">${v}<small>${t}</small></div></div>`;
   };
-  $('aiPast').innerHTML = (all.length ? `<div class="esTot"><b>${won}</b> su ${all.length} riusciti<span>${pct(won / all.length)}</span></div><div class="esLeg">Il modello ne prevedeva il ${pct(mean(all.map(p => p.pr)))}.</div>` : '<div class="secHint">Il risultato compare quando le partite sono finite.</div>')
-    + list.slice(0, 7).map(d => `<p class="secHint" style="margin-top:12px">${when(`${d.day}T12:00`, { weekday: 'long', day: 'numeric', month: 'long' })}</p><div class="hlist one">${d.picks.map(row).join('')}</div>`).join('');
+  if (!list.length) { $('aiPast').innerHTML = '<div class="secHint">Il risultato compare quando le partite sono finite.</div>'; return; }
+  const evenings = list.filter(d => d.picks.some(done)).length, open = list.find(d => d.day === pastDay) ?? list[0], date = (d, o) => when(`${d.day}T12:00`, o);
+  const rate = Math.round(won / all.length * 100), expected = Math.round(mean(all.map(p => p.pr)) * 100);
+  $('aiPast').innerHTML = (all.length ? `<div class="esTot"><b>${won}</b> su ${all.length} linee superate<span>${rate}%</span></div><div class="esBar" aria-hidden="true"><i style="width:${rate}%"></i><u style="left:${expected}%"></u></div><div class="esLeg">Il modello ne prevedeva il ${expected}%, ${evenings === 1 ? 'ultima serata' : `ultime ${evenings} serate`}</div>` : '')
+    + `<div class="esGiorni" role="group" aria-label="Scegli la serata">${list.slice(0, 7).reverse().map(d => {
+      const ok = d.picks.filter(p => p.result === 'win').length;
+      return `<button type="button" class="esG" data-a="pastDay:${d.day}" aria-pressed="${d === open}" aria-label="${date(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${ok} superate su ${d.picks.length}"><small>${date(d, { weekday: 'short' })}<br>${date(d, { day: 'numeric' })}</small><b>${ok}/${d.picks.length}</b><span class="esP">${d.picks.map(p => `<i ${p.result === 'win' ? 'class="ok"' : p.result ? '' : 'style="background:var(--muted)"'}></i>`).join('')}</span></button>`;
+    }).join('')}</div><div class="hlist one" style="margin-top:12px">${open.picks.map(row).join('')}</div>`;
 }
 
 // ---------- Migliori ----------
@@ -479,6 +488,7 @@ const ACT = {
   unsave: () => { delete store.presets[st.preset]; persist(); st.preset = ''; drawPanel(); },
   open: i => openRow(rows[i]),
   advice: i => openRow(advice[i].row),
+  pastDay: d => { pastDay = d; drawPast(); $('aiPast').querySelector('.esG[aria-pressed=true]').focus({ preventScroll: true }); },
   close: () => window.history.back(),
   fav: () => { toggleFav(S.row.key); drawSheet(true); DRAW[st.tab === 'picks' ? 'home' : st.tab](); },
   unfav: k => { toggleFav(k); drawFavs(); },

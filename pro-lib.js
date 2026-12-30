@@ -413,10 +413,14 @@ function aiAdvice(rows, max = 5) {
   return all.filter(({ row: r }) => !players.has(r.player.id) && (perGame[r.gameId] ?? 0) < 2 && players.add(r.player.id) && (perGame[r.gameId] = (perGame[r.gameId] ?? 0) + 1)).slice(0, max);
 }
 
-// I consigli di un giorno si aggiornano fino alla sua prima partita, poi restano fissi.
+// Le 21:00 italiane di un giorno, con ora solare o legale.
+const adviceLock = day => [19, 20].map(h => Date.parse(`${day}T${h}:00:00Z`)).find(t => new Date(t).toLocaleString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit' }) === '21');
+
+// I consigli di un giorno si aggiornano fino alle 21 italiane (o alla prima partita, se è prima), poi restano fissi.
+// Se alle 21 non ce n'è ancora nessuno, si possono salvare fino alla prima partita.
 function mergeAdvice(list, entry, now) {
   const old = list.find(d => d.day === entry.day);
-  if (now >= Math.min(entry.first, old?.first ?? Infinity)) return list;
+  if (now >= Math.min(entry.first, old?.first ?? Infinity) || (now >= entry.lock && old?.picks.length)) return list;
   return [...list.filter(d => d !== old), entry].sort((a, b) => (a.day < b.day ? 1 : -1));
 }
 
@@ -429,5 +433,5 @@ function gradePick(pick, game) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { PRO_MARKETS, ZONES, METRICS, suggested, inRange, dominantZone, closingLines, attachLines, parsePastSeason, parseQuotes, shotZone, parseGame, buildHistory, buildDefense, matchup, project, overRate, applyFilters, mateImpact, similarPlayers, correlate, bestPicks, overProb, aiAdvice, mergeAdvice, gradePick, mean, median };
+  module.exports = { PRO_MARKETS, ZONES, METRICS, suggested, inRange, dominantZone, closingLines, attachLines, parsePastSeason, parseQuotes, shotZone, parseGame, buildHistory, buildDefense, matchup, project, overRate, applyFilters, mateImpact, similarPlayers, correlate, bestPicks, overProb, aiAdvice, adviceLock, mergeAdvice, gradePick, mean, median };
 }
