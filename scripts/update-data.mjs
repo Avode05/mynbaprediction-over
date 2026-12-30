@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
-const { parseGame, parseQuotes, closingLines, adviceLock, mergeAdvice, gradePick } = createRequire(import.meta.url)('../pro-lib.js');
+const { parseGame, parseQuotes, closingLines, mergeAdvice, gradePick } = createRequire(import.meta.url)('../pro-lib.js');
 const DIR = new URL('../data/', import.meta.url), NBA = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba', CORE = 'https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events';
 
 async function getJson(url) {
@@ -91,7 +91,7 @@ for (const offset of [0, 1]) {
     await pool(events, async e => { try { await app.loadGame(e); } catch (err) { if (err.status !== 404) throw err; } }, 3); // 404 = quote non ancora uscite
     if (!vm.runInContext('rows.length', app)) continue;
     const picks = vm.runInContext('aiAdvice(rows)', app).map(({ row: r, model, pr, hits, streak, mAvg, b2b }) => ({ playerId: r.player.id, name: r.name, gameId: r.gameId, market: r.market, line: r.line, odds: round(r.odds), pr: round(pr), model: round(model), hits, streak, mAvg: round(mAvg), b2b }));
-    advice = mergeAdvice(advice, { day, first, lock: adviceLock(day), updated: Date.now(), picks }, Date.now());
+    advice = mergeAdvice(advice, { day, first, updated: Date.now(), picks }, Date.now());
   } catch (err) { console.warn(`Consigli del ${day} non aggiornati: ${err.message}`); }
 }
 const byId = new Map(app.saved.map(g => [g.id, g]));
