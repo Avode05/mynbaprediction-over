@@ -396,7 +396,7 @@ function overProb(values, mean, line) {
 
 // Consigli: regole di MyNbaPrediction. Quota sopra 1,70, minuti stabili, almeno 5 Over su 10, stima prudente che ripaga la quota.
 // shortcut: il modello non è calibrato su stagioni passate, da fare se i risultati salvati si staccano dalle stime
-function aiAdvice(rows, max = 5) {
+function aiAdvice(rows) {
   const all = rows.flatMap(r => {
     const mins = r.hist.slice(0, 10).map(l => l.min), l10 = r.values.slice(0, 10), l20 = r.values.slice(0, 20);
     if (!(r.odds > 1.7) || !r.projection || PRO_MARKETS[r.market].sheet === false || (r.player.injury && r.player.injury !== 'Active') || mins.length < 8) return [];
@@ -408,19 +408,15 @@ function aiAdvice(rows, max = 5) {
     const score = 100 * (.45 * pr + .25 * hits / l10.length + .15 * l20.filter(v => v > r.line).length / l20.length) + 15 * ((r.grade ?? .5) - .5) + 120 * (ev - 1) + Math.min(streak, 10) / 2;
     return [{ row: r, model, pr, hits, ev, streak, mAvg, score, b2b: restDays(r.hist[0].date, r.start) === 0 }];
   }).sort((a, b) => b.score - a.score);
-  // Una giocata per giocatore, al massimo due per partita.
-  const players = new Set(), perGame = {};
-  return all.filter(({ row: r }) => !players.has(r.player.id) && (perGame[r.gameId] ?? 0) < 2 && players.add(r.player.id) && (perGame[r.gameId] = (perGame[r.gameId] ?? 0) + 1)).slice(0, max);
+  // Nessun limite di numero: servono a misurare il modello. Una per giocatore, o la stessa prestazione conterebbe più volte.
+  const players = new Set();
+  return all.filter(({ row: r }) => !players.has(r.player.id) && players.add(r.player.id));
 }
 
-// Le 21:00 italiane di un giorno, con ora solare o legale.
-const adviceLock = day => [19, 20].map(h => Date.parse(`${day}T${h}:00:00Z`)).find(t => new Date(t).toLocaleString('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit' }) === '21');
-
-// I consigli di un giorno si aggiornano fino alle 21 italiane (o alla prima partita, se è prima), poi restano fissi.
-// Se alle 21 non ce n'è ancora nessuno, si possono salvare fino alla prima partita.
+// I consigli di un giorno si aggiornano fino alla sua prima partita, poi restano fissi.
 function mergeAdvice(list, entry, now) {
   const old = list.find(d => d.day === entry.day);
-  if (now >= Math.min(entry.first, old?.first ?? Infinity) || (now >= entry.lock && old?.picks.length)) return list;
+  if (now >= Math.min(entry.first, old?.first ?? Infinity)) return list;
   return [...list.filter(d => d !== old), entry].sort((a, b) => (a.day < b.day ? 1 : -1));
 }
 
@@ -433,5 +429,5 @@ function gradePick(pick, game) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { PRO_MARKETS, ZONES, METRICS, suggested, inRange, dominantZone, closingLines, attachLines, parsePastSeason, parseQuotes, shotZone, parseGame, buildHistory, buildDefense, matchup, project, overRate, applyFilters, mateImpact, similarPlayers, correlate, bestPicks, overProb, aiAdvice, adviceLock, mergeAdvice, gradePick, mean, median };
+  module.exports = { PRO_MARKETS, ZONES, METRICS, suggested, inRange, dominantZone, closingLines, attachLines, parsePastSeason, parseQuotes, shotZone, parseGame, buildHistory, buildDefense, matchup, project, overRate, applyFilters, mateImpact, similarPlayers, correlate, bestPicks, overProb, aiAdvice, mergeAdvice, gradePick, mean, median };
 }

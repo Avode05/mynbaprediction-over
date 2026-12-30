@@ -95,12 +95,23 @@ function drawAdvice() {
     const base = rows.find(r => r.gameId === p.gameId && r.player.id === p.playerId && r.market === p.market);
     return base ? [{ ...p, row: makeRow(base.player, events.find(e => e.id === p.gameId), p.market, { line: p.line, odds: p.odds, alts: base.alts }, base.today) }] : [];
   });
-  const end = Math.min(today?.lock, today?.first), clock = d => when(d, { weekday: 'long', hour: '2-digit', minute: '2-digit' });
-  $('aiWhen').textContent = !today?.updated ? '' : Date.now() < end ? `Aggiornati ${clock(today.updated)}. Possono cambiare fino a ${clock(end)}, poi restano fissi.` : `Definitivi: non cambiano più da ${clock(today.updated)}.`;
-  $('aiList').innerHTML = advice.map(adviceCard).join('') || `<div class="empty">${cloudAdvice ? 'Nessun consiglio per le prossime partite. Arrivano quando escono le quote, se qualche Over supera i controlli.' : 'Non riesco a leggere i consigli salvati nel cloud. Ricarica la pagina.'}</div>`;
+  const clock = d => when(d, { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  $('aiWhen').textContent = !today?.updated ? '' : `${today.picks.length} consigli, aggiornati ${clock(today.updated)}. ${Date.now() < today.first ? `Possono cambiare fino a ${clock(today.first)}, inizio della prima partita.` : 'Ora sono definitivi.'}`;
+  const cards = advice.map(adviceCard);
+  $('aiList').innerHTML = cards.slice(0, 5).join('') + (cards.length > 5 ? `<details class="how" style="grid-column:1/-1"><summary>Mostra gli altri ${cards.length - 5}</summary><div class="aiList">${cards.slice(5).join('')}</div></details>` : '') || `<div class="empty">${cloudAdvice ? 'Nessun consiglio per le prossime partite. Arrivano quando escono le quote, se qualche Over supera i controlli.' : 'Non riesco a leggere i consigli salvati nel cloud. Ricarica la pagina.'}</div>`;
   const sizes = [2, 3, 5].filter(n => n <= advice.length), mult = (n, f) => advice.slice(0, n).reduce((t, x) => t * f(x), 1);
   $('aiMulti').innerHTML = sizes.length ? `<details class="how"><summary>Se li metti in multipla</summary><div class="aiCard">${grid(['Multipla', 'Vincono tutti', 'Quota minima'], sizes.map(n => [`I primi ${n}`, pct(mult(n, x => x.pr)), num(mult(n, fair), 2)]))}<p class="sub" style="margin-top:8px">Più eventi metti insieme, più cala la probabilità. Due giocate della stessa partita si influenzano: lì il calcolo è approssimato.</p></div></details>` : '';
   drawPast();
+}
+// Quando è affidabile: Over riusciti e previsti, per probabilità stimata e per tipo di giocata.
+function reliability(picks) {
+  if (!picks.length) return '';
+  const table = (title, key) => {
+    const groups = {};
+    for (const p of picks) (groups[key(p)] ??= []).push(p);
+    return grid([title, 'Riusciti', 'Reale', 'Previsto'], Object.entries(groups).sort((a, b) => b[1].length - a[1].length).map(([k, l]) => { const ok = l.filter(p => p.result === 'win').length; return [k, `${ok}/${l.length}`, pct(ok / l.length), pct(mean(l.map(p => p.pr)))]; }));
+  };
+  return `<details class="how" open><summary>Quando è affidabile</summary>${table('Probabilità', p => (p.pr < .55 ? '50-55%' : p.pr < .6 ? '55-60%' : 'oltre 60%'))}<div style="height:10px"></div>${table('Giocata', p => NAMES[p.market])}<p class="secHint" style="margin-top:8px">Il modello è affidabile dove Reale è almeno pari a Previsto. Sotto le 30 giocate per riga conta ancora molto il caso.</p></details>`;
 }
 let pastDay = ''; // serata scelta nel riquadro; vuoto = l'ultima
 function drawPast() {
@@ -118,8 +129,8 @@ function drawPast() {
   $('aiPast').innerHTML = (all.length ? `<div class="esTot"><b>${won}</b> su ${all.length} linee superate<span>${rate}%</span></div><div class="esBar" aria-hidden="true"><i style="width:${rate}%"></i><u style="left:${expected}%"></u></div><div class="esLeg">Il modello ne prevedeva il ${expected}%, ${evenings === 1 ? 'ultima serata' : `ultime ${evenings} serate`}</div>` : '')
     + `<div class="esGiorni" role="group" aria-label="Scegli la serata">${list.slice(0, 7).reverse().map(d => {
       const ok = d.picks.filter(p => p.result === 'win').length;
-      return `<button type="button" class="esG" data-a="pastDay:${d.day}" aria-pressed="${d === open}" aria-label="${date(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${ok} superate su ${d.picks.length}"><small>${date(d, { weekday: 'short' })}<br>${date(d, { day: 'numeric' })}</small><b>${ok}/${d.picks.length}</b><span class="esP">${d.picks.map(p => `<i ${p.result === 'win' ? 'class="ok"' : p.result ? '' : 'style="background:var(--muted)"'}></i>`).join('')}</span></button>`;
-    }).join('')}</div><div class="hlist one" style="margin-top:12px">${open.picks.map(row).join('')}</div>`;
+      return `<button type="button" class="esG" data-a="pastDay:${d.day}" aria-pressed="${d === open}" aria-label="${date(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${ok} superate su ${d.picks.length}"><small>${date(d, { weekday: 'short' })}<br>${date(d, { day: 'numeric' })}</small><b${d.picks.length > 9 ? ' style="font-size:15px"' : ''}>${ok}/${d.picks.length}</b><span class="esP">${d.picks.length > 6 ? `<small>${pct(ok / d.picks.length)}</small>` : d.picks.map(p => `<i ${p.result === 'win' ? 'class="ok"' : p.result ? '' : 'style="background:var(--muted)"'}></i>`).join('')}</span></button>`;
+    }).join('')}</div><details class="how" ${open.picks.length > 6 ? '' : 'open'} style="margin-top:12px"><summary>Le ${open.picks.length} giocate della serata</summary><div class="hlist one">${open.picks.map(row).join('')}</div></details>${reliability(all)}`;
 }
 
 // ---------- Migliori ----------
@@ -502,7 +513,7 @@ const ACT = {
   shotBy: v => { S.shotBy = v; drawSheet(true); },
   shotN: n => { S.shotN = Number(n); drawSheet(true); },
   verify: i => {
-    const x = advice[i], card = $('aiList').children[i], [line, odds] = [...card.querySelectorAll('.aiIn input')].map(e => e.valueAsNumber), out = card.querySelector('.aiChk');
+    const x = advice[i], card = $('aiList').querySelectorAll('.aiCard')[i], [line, odds] = [...card.querySelectorAll('.aiIn input')].map(e => e.valueAsNumber), out = card.querySelector('.aiChk');
     out.classList.remove('hidden');
     if (!(line > 0) || !(odds > 1)) { out.textContent = 'Scrivi la linea e la quota del tuo bookmaker, per esempio 18,5 e 1,85.'; return; }
     const model = overProb(x.row.values, x.row.projection, line), pr = Math.min(model, .5 * model + .5 / odds), hits = x.row.values.slice(0, 10).filter(v => v > line).length, ev = odds * pr;
