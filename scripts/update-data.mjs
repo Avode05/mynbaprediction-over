@@ -95,6 +95,6 @@ for (const offset of [0, 1]) {
   } catch (err) { console.warn(`Consigli del ${day} non aggiornati: ${err.message}`); }
 }
 const byId = new Map(app.saved.map(g => [g.id, g]));
-for (const p of advice.flatMap(d => d.picks)) if (!p.result && byId.has(p.gameId)) Object.assign(p, gradePick(p, byId.get(p.gameId)));
+for (const p of advice.flatMap(d => [...d.picks, ...(d.old ?? [])])) if (!p.result && byId.has(p.gameId)) Object.assign(p, gradePick(p, byId.get(p.gameId)));
 await writeFile(new URL('advice.json', DIR), JSON.stringify(advice));
 console.log(`Consigli: ${advice.map(d => `${d.day} ${d.picks.length}`).slice(0, 3).join(', ') || 'nessuno'}.`);
