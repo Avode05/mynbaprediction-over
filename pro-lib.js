@@ -396,7 +396,7 @@ function overProb(values, mean, line) {
 
 // Consigli: regole di MyNbaPrediction. Quota sopra 1,70, minuti stabili, almeno 5 Over su 10, stima prudente che ripaga la quota.
 // shortcut: il modello non è calibrato su stagioni passate, da fare se i risultati salvati si staccano dalle stime
-function aiAdvice(rows) {
+function aiAdvice(rows, max = 5) {
   const all = rows.flatMap(r => {
     const mins = r.hist.slice(0, 10).map(l => l.min), l10 = r.values.slice(0, 10), l20 = r.values.slice(0, 20);
     if (!(r.odds > 1.7) || !r.projection || PRO_MARKETS[r.market].sheet === false || (r.player.injury && r.player.injury !== 'Active') || mins.length < 8) return [];
@@ -408,16 +408,27 @@ function aiAdvice(rows) {
     const score = 100 * (.45 * pr + .25 * hits / l10.length + .15 * l20.filter(v => v > r.line).length / l20.length) + 15 * ((r.grade ?? .5) - .5) + 120 * (ev - 1) + Math.min(streak, 10) / 2;
     return [{ row: r, model, pr, hits, ev, streak, mAvg, score, b2b: restDays(r.hist[0].date, r.start) === 0 }];
   }).sort((a, b) => b.score - a.score);
-  // Nessun limite di numero: servono a misurare il modello. Una per giocatore, o la stessa prestazione conterebbe più volte.
-  const players = new Set();
-  return all.filter(({ row: r }) => !players.has(r.player.id) && players.add(r.player.id));
+  // Una per giocatore e, finché bastano per arrivare a cinque, due per partita.
+  const players = new Set(), perGame = {}, one = all.filter(({ row: r }) => !players.has(r.player.id) && players.add(r.player.id));
+  const spread = one.filter(({ row: r }) => (perGame[r.gameId] = (perGame[r.gameId] ?? 0) + 1) <= 2);
+  return [...spread, ...one.filter(x => !spread.includes(x))].slice(0, max);
 }
 
 // I consigli di un giorno si aggiornano fino alla sua prima partita, poi restano fissi.
+// Quelli sostituiti passano in old e contano nel risultato; se cambiano linea o quota, i valori precedenti vanno in was.
 function mergeAdvice(list, entry, now) {
-  const old = list.find(d => d.day === entry.day);
-  if (now >= Math.min(entry.first, old?.first ?? Infinity)) return list;
-  return [...list.filter(d => d !== old), entry].sort((a, b) => (a.day < b.day ? 1 : -1));
+  const last = list.find(d => d.day === entry.day), key = p => `${p.playerId}|${p.market}`;
+  if (now >= Math.min(entry.first, last?.first ?? Infinity)) return list;
+  const issued = new Map([...(last?.old ?? []), ...(last?.picks ?? [])].map(p => [key(p), p]));
+  const picks = entry.picks.map(p => {
+    const before = issued.get(key(p));
+    issued.delete(key(p));
+    if (!before) return p;
+    const was = before.line === p.line && before.odds === p.odds ? before.was : [...(before.was ?? []), { line: before.line, odds: before.odds }];
+    return was ? { ...p, was } : p;
+  });
+  const old = [...issued.values()].map(p => ({ ...p, until: p.until ?? now }));
+  return [...list.filter(d => d !== last), { ...entry, picks, old }].sort((a, b) => (a.day < b.day ? 1 : -1));
 }
 
 // 'win' | 'loss' | 'void' (push o non sceso in campo)
